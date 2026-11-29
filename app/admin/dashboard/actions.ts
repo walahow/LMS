@@ -8,6 +8,7 @@ import {
   type GenerateMode,
   type GeneratedQuestion,
   type KisiKisiInputItem,
+  type StemOnlyInputItem,
   type Tier1InputItem,
 } from "@/lib/ai";
 import type { AdminQuestion, AdminUser } from "@/lib/admin-data";
@@ -58,9 +59,15 @@ export async function generateAIQuestionsAction(params: {
   tier1OptionCount?: 4 | 5;
   kisiKisiItems?: KisiKisiInputItem[];
   tier1Questions?: Tier1InputItem[];
+  stemOnlyQuestions?: StemOnlyInputItem[];
 }): Promise<GenerateAIResult> {
   try {
-    const mode: GenerateMode = params.mode === "tier2_only" ? "tier2_only" : "full";
+    const mode: GenerateMode =
+      params.mode === "tier2_only"
+        ? "tier2_only"
+        : params.mode === "stem_only"
+          ? "stem_only"
+          : "full";
     const resolvedTitle = params.title?.trim() || "";
     const resolvedIndicator = params.indicator?.trim() || "";
     const cleanedKisiKisi = (params.kisiKisiItems ?? [])
@@ -95,6 +102,22 @@ export async function generateAIQuestionsAction(params: {
           };
         }
       }
+    } else if (mode === "stem_only") {
+      const stemList = params.stemOnlyQuestions ?? [];
+      if (stemList.length === 0) {
+        return {
+          success: false,
+          error: "Masukkan minimal 1 pertanyaan soal.",
+        };
+      }
+      for (let i = 0; i < stemList.length; i++) {
+        if (!stemList[i]?.stem?.trim()) {
+          return {
+            success: false,
+            error: `Pertanyaan soal nomor ${i + 1} wajib diisi.`,
+          };
+        }
+      }
     } else {
       const tier1List = params.tier1Questions ?? [];
       if (tier1List.length === 0) {
@@ -126,13 +149,16 @@ export async function generateAIQuestionsAction(params: {
       count:
         mode === "tier2_only"
           ? Math.min(Math.max(params.tier1Questions?.length || 1, 1), 20)
-          : hasPerQuestionKisi
-            ? Math.min(Math.max(cleanedKisiKisi.length, 1), 20)
-            : Math.min(Math.max(params.count || 3, 1), 20),
+          : mode === "stem_only"
+            ? Math.min(Math.max(params.stemOnlyQuestions?.length || 1, 1), 20)
+            : hasPerQuestionKisi
+              ? Math.min(Math.max(cleanedKisiKisi.length, 1), 20)
+              : Math.min(Math.max(params.count || 3, 1), 20),
       difficulty: params.difficulty || "sedang",
       tier1OptionCount: params.tier1OptionCount === 5 ? 5 : 4,
       kisiKisiItems: hasPerQuestionKisi ? cleanedKisiKisi : undefined,
       tier1Questions: mode === "tier2_only" ? params.tier1Questions : undefined,
+      stemOnlyQuestions: mode === "stem_only" ? params.stemOnlyQuestions : undefined,
     });
 
     const timestamp = Date.now();

@@ -19,6 +19,13 @@ export type KisiKisiInputItem = {
   cognitive_level?: string;
 };
 
+export type StemOnlyInputItem = {
+  indicator?: string;
+  subtopic?: string;
+  cognitive_level?: string;
+  stem: string;
+};
+
 export function createEmptyTier1Item(optionCount: 4 | 5 = 4): Tier1InputItem {
   return {
     indicator: "",
@@ -452,13 +459,111 @@ export function parseBulkManualText(rawText: string): {
         detectedOptKey !== null && detectedOptKey >= 0 && detectedOptKey < options.length
           ? detectedOptKey
           : 0,
-      reasons,
+       reasons,
       correct_reason:
         detectedReasonKey !== null && detectedReasonKey >= 0 && detectedReasonKey <= 3
           ? detectedReasonKey
           : 0,
       explanation: explanationLines.join("\n").trim(),
     });
+  }
+
+  return { items };
+}
+
+/**
+ * Parses bulk question-stem-only text pasted by an admin/teacher (without multiple choice options).
+ * Supports blocks separated by blank lines or numbered headers (`1. ...`, `Soal 1: ...`),
+ * plus optional `Indikator:`, `Submateri:`, and `Level:` lines.
+ */
+export function parseBulkStemOnlyText(raw: string): {
+  items: StemOnlyInputItem[];
+  error?: string;
+} {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { items: [], error: "Teks pertanyaan masih kosong. Tempel daftar pertanyaan terlebih dahulu." };
+  }
+
+  const lines = trimmed.replace(/\r\n/g, "\n").split("\n");
+  const blocks: string[][] = [];
+  let current: string[] = [];
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      if (current.length > 0) {
+        blocks.push(current);
+        current = [];
+      }
+      continue;
+    }
+
+    if (current.length > 0 && QUESTION_HEADER_RE.test(line)) {
+      blocks.push(current);
+      current = [line];
+    } else {
+      current.push(line);
+    }
+  }
+  if (current.length > 0) {
+    blocks.push(current);
+  }
+
+  const items: StemOnlyInputItem[] = [];
+
+  for (let bIdx = 0; bIdx < blocks.length; bIdx++) {
+    const block = blocks[bIdx];
+    const stemLines: string[] = [];
+    let indicator: string | undefined;
+    let subtopic: string | undefined;
+    let cognitive_level: string | undefined;
+
+    for (const line of block) {
+      const indMatch = INDICATOR_LINE_RE.exec(line);
+      if (indMatch) {
+        indicator = indMatch[1].trim();
+        continue;
+      }
+
+      const subMatch = SUBTOPIC_LINE_RE.exec(line);
+      if (subMatch) {
+        subtopic = subMatch[1].trim();
+        continue;
+      }
+
+      const lvlMatch = LEVEL_LINE_RE.exec(line);
+      if (lvlMatch) {
+        cognitive_level = lvlMatch[1].trim();
+        continue;
+      }
+
+      const qHeader = QUESTION_HEADER_RE.exec(line);
+      if (qHeader && stemLines.length === 0) {
+        if (qHeader[1].trim()) stemLines.push(qHeader[1].trim());
+      } else {
+        stemLines.push(line);
+      }
+    }
+
+    const stem = stemLines.join(" ").trim();
+    if (!stem) {
+      return {
+        items: [],
+        error: `Pertanyaan ke-${bIdx + 1} masih kosong.`,
+      };
+    }
+
+    items.push({
+      indicator,
+      subtopic,
+      cognitive_level,
+      stem,
+    });
+  }
+
+  if (items.length === 0) {
+    return { items: [], error: "Tidak ada pertanyaan valid yang terbaca." };
   }
 
   return { items };

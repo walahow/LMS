@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseBulkManualText } from "./tier1-parser";
+import { parseBulkManualText, parseBulkStemOnlyText } from "./tier1-parser";
 import { CUSTOMER_QUESTION_PACKS, packToManualItems } from "./customer-packs-data";
 
 describe("parseBulkManualText", () => {
@@ -100,5 +100,40 @@ describe("CUSTOMER_QUESTION_PACKS manual mapping", () => {
         expect(item.indicator).toBeTruthy();
       }
     }
+  });
+});
+
+describe("parseBulkStemOnlyText", () => {
+  it("parses numbered questions with optional metadata without requiring options", () => {
+    const raw = `
+1. Sebuah benda bermassa 2 kg diberi gaya 10 N. Berapakah percepatannya?
+Indikator: Menghitung percepatan berdasarkan Hukum II Newton
+Submateri: Hukum II Newton
+Level: C3
+
+2. Mengapa penumpang terdorong ke depan saat bus direm mendadak?
+    `;
+
+    const res = parseBulkStemOnlyText(raw);
+    expect(res.error).toBeUndefined();
+    expect(res.items).toHaveLength(2);
+    expect(res.items[0]).toEqual({
+      indicator: "Menghitung percepatan berdasarkan Hukum II Newton",
+      subtopic: "Hukum II Newton",
+      cognitive_level: "C3",
+      stem: "Sebuah benda bermassa 2 kg diberi gaya 10 N. Berapakah percepatannya?",
+    });
+    expect(res.items[1]).toEqual({
+      indicator: undefined,
+      subtopic: undefined,
+      cognitive_level: undefined,
+      stem: "Mengapa penumpang terdorong ke depan saat bus direm mendadak?",
+    });
+  });
+
+  it("returns error when input is empty", () => {
+    const res = parseBulkStemOnlyText("   ");
+    expect(res.items).toHaveLength(0);
+    expect(res.error).toContain("kosong");
   });
 });

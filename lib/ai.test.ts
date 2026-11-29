@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 import {
+  mergeAndValidateStemOnly,
   mergeAndValidateTier2Only,
   shuffleReasonsOnly,
   validateQuestions,
@@ -210,5 +211,57 @@ E. *Lebih besar
     expect(validated[0].subtopic).toBe("Hukum I Newton");
     expect(validated[0].cognitive_level).toBe("C4");
     expect(validated[0].correct_option).toBe(4);
+  });
+});
+
+describe("mergeAndValidateStemOnly", () => {
+  it("preserves admin stem verbatim and merges AI-generated Tier-1 options, Tier-2 reasons, and explanation", () => {
+    const stems = [
+      {
+        indicator: "Menghitung gaya pada benda",
+        subtopic: "Hukum II Newton",
+        cognitive_level: "C3",
+        stem: "  Benda bermassa 4 kg dipercepat 3 m/s². Berapa gaya totalnya?  ",
+      },
+    ];
+
+    const rawAI = [
+      {
+        indicator: "Indikator dari AI",
+        subtopic: "Submateri AI",
+        cognitive_level: "C2",
+        options: ["12 N", "7 N", "1,33 N", "0,75 N"],
+        correct_option: 0,
+        reasons: ["F = m × a", "F = m + a", "F = m / a", "F = a / m"],
+        correct_reason: 0,
+        explanation: "Sesuai Hukum II Newton, F = m × a = 4 × 3 = 12 N.",
+      },
+    ];
+
+    const merged = mergeAndValidateStemOnly(stems, rawAI);
+    expect(merged).toHaveLength(1);
+    expect(merged[0].stem).toBe("Benda bermassa 4 kg dipercepat 3 m/s². Berapa gaya totalnya?");
+    expect(merged[0].indicator).toBe("Menghitung gaya pada benda");
+    expect(merged[0].subtopic).toBe("Hukum II Newton");
+    expect(merged[0].cognitive_level).toBe("C3");
+    expect(merged[0].options).toEqual(["12 N", "7 N", "1,33 N", "0,75 N"]);
+    expect(merged[0].correct_option).toBe(0);
+    expect(merged[0].reasons).toEqual(["F = m × a", "F = m + a", "F = m / a", "F = a / m"]);
+    expect(merged[0].correct_reason).toBe(0);
+    expect(merged[0].explanation).toContain("12 N");
+  });
+
+  it("throws when AI response omits Tier-1 options", () => {
+    const stems = [{ stem: "Pertanyaan 1" }];
+    expect(() =>
+      mergeAndValidateStemOnly(stems, [
+        {
+          options: ["Hanya 1"],
+          correct_option: 0,
+          reasons: ["R1", "R2", "R3", "R4"],
+          correct_reason: 0,
+        },
+      ]),
+    ).toThrow(/opsi jawaban Tier 1/i);
   });
 });

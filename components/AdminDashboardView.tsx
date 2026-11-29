@@ -13,6 +13,7 @@ import {
   createEmptyManualItem,
   parseBulkKisiKisiText,
   parseBulkManualText,
+  parseBulkStemOnlyText,
   parseBulkTier1Text,
   type KisiKisiInputItem,
   type ManualQuestionInputItem,
@@ -41,7 +42,7 @@ type AdminDashboardViewProps = {
 };
 
 type ActiveTab = "generator" | "sets" | "users";
-type GenerateMode = "full" | "tier2_only" | "manual";
+type GenerateMode = "full" | "tier2_only" | "stem_only" | "manual";
 type SetFilter = "semua" | "diterbitkan" | "draf";
 type UserRoleFilter = "semua" | "siswa" | "guru" | "admin";
 
@@ -297,7 +298,7 @@ export function AdminDashboardView({
     setGenCount(pack.questions.length);
     setTier1OptionCount(5);
     setGenError(null);
-    if (genMode === "tier2_only" || genMode === "manual") {
+    if (genMode === "tier2_only" || genMode === "stem_only" || genMode === "manual") {
       setTier1Items(packToManualItems(pack));
     } else {
       setFullInputMode("kisi_kisi");
@@ -332,14 +333,6 @@ export function AdminDashboardView({
         return { ...item, options: nextOpts, correct_option: safeKey };
       }),
     );
-  };
-
-  const updateTier1Meta = (
-    idx: number,
-    field: "indicator" | "subtopic" | "cognitive_level",
-    value: string,
-  ) => {
-    setTier1Items((prev) => prev.map((it, i) => (i === idx ? { ...it, [field]: value } : it)));
   };
 
   const updateTier1Stem = (idx: number, stem: string) => {
@@ -408,6 +401,23 @@ export function AdminDashboardView({
       return;
     }
 
+    if (genMode === "stem_only") {
+      const res = parseBulkStemOnlyText(bulkPasteText);
+      if (res.error) {
+        setBulkPasteError(res.error);
+        return;
+      }
+      setBulkPasteError(null);
+      const sliced: ManualQuestionInputItem[] = res.items.slice(0, 20).map((it) => ({
+        ...createEmptyManualItem(tier1OptionCount),
+        ...it,
+      }));
+      setTier1Items(sliced);
+      setShowBulkPaste(false);
+      showToast(`${sliced.length} pertanyaan berhasil dimuat!`);
+      return;
+    }
+
     const res = parseBulkTier1Text(bulkPasteText);
     if (res.error) {
       setBulkPasteError(res.error);
@@ -466,6 +476,15 @@ export function AdminDashboardView({
           return;
         }
       }
+    } else if (genMode === "stem_only") {
+      for (let i = 0; i < tier1Items.length; i++) {
+        if (!tier1Items[i].stem.trim()) {
+          const errorMsg = `Pertanyaan soal nomor ${i + 1} wajib diisi.`;
+          setGenError(errorMsg);
+          showToast(errorMsg);
+          return;
+        }
+      }
     } else {
       for (let i = 0; i < tier1Items.length; i++) {
         const item = tier1Items[i];
@@ -518,7 +537,7 @@ export function AdminDashboardView({
     }
 
     const effectiveCount =
-      genMode === "tier2_only"
+      genMode === "tier2_only" || genMode === "stem_only"
         ? tier1Items.length
         : fullInputMode === "kisi_kisi"
           ? kisiKisiItems.length
@@ -556,6 +575,15 @@ export function AdminDashboardView({
                 correct_option: it.correct_option,
               }))
             : undefined,
+        stemOnlyQuestions:
+          genMode === "stem_only"
+            ? tier1Items.map((it) => ({
+                indicator: it.indicator,
+                subtopic: it.subtopic,
+                cognitive_level: it.cognitive_level,
+                stem: it.stem,
+              }))
+            : undefined,
       });
 
       if (res.success && res.questions && res.questions.length > 0) {
@@ -569,7 +597,9 @@ export function AdminDashboardView({
         showToast(
           genMode === "tier2_only"
             ? `Berhasil melengkapi alasan Tier 2 untuk ${res.questions.length} soal!`
-            : `Berhasil menghasilkan ${res.questions.length} butir soal 3-tier!`,
+            : genMode === "stem_only"
+              ? `Berhasil melengkapi opsi Tier 1 & alasan Tier 2 untuk ${res.questions.length} pertanyaan!`
+              : `Berhasil menghasilkan ${res.questions.length} butir soal 3-tier!`,
         );
       } else {
         const errorMsg = res.error || "Gagal membuat soal. Silakan coba beberapa saat lagi.";
@@ -1237,7 +1267,7 @@ export function AdminDashboardView({
                   <div
                     style={{
                       display: "grid",
-                      gridTemplateColumns: "repeat(auto-fit, minmax(195px, 1fr))",
+                      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
                       gap: "10px",
                     }}
                   >
@@ -1317,6 +1347,46 @@ export function AdminDashboardView({
                       </span>
                       <span style={{ fontSize: "11.5px", color: "var(--color-text-muted)", lineHeight: 1.4 }}>
                         Anda isi soal &amp; opsi jawaban; AI hanya melengkapi alasan Tier 2.
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setGenMode("stem_only");
+                        setGenError(null);
+                      }}
+                      className="boxy-pressable-sm"
+                      style={{
+                        textAlign: "left",
+                        padding: "12px 14px",
+                        border:
+                          genMode === "stem_only"
+                            ? "2px solid var(--color-accent)"
+                            : "1.5px solid var(--color-border)",
+                        backgroundColor:
+                          genMode === "stem_only" ? "var(--color-accent-dim)" : "var(--color-surface)",
+                        boxShadow:
+                          genMode === "stem_only" ? "var(--shadow-boxy-accent)" : "none",
+                        cursor: "pointer",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "4px",
+                      }}
+                    >
+                      <span
+                        className="font-mono"
+                        style={{
+                          fontSize: "11.5px",
+                          fontWeight: 900,
+                          color:
+                            genMode === "stem_only" ? "var(--color-accent)" : "var(--color-text)",
+                        }}
+                      >
+                        ❓ HANYA PERTANYAAN
+                      </span>
+                      <span style={{ fontSize: "11.5px", color: "var(--color-text-muted)", lineHeight: 1.4 }}>
+                        Anda isi pertanyaan saja (tanpa pilihan ganda); AI melengkapi opsi &amp; alasan.
                       </span>
                     </button>
 
@@ -1799,7 +1869,7 @@ export function AdminDashboardView({
                     </select>
                   </div>
 
-                  {genMode === "full" && fullInputMode === "single_topic" ? (
+                  {genMode === "full" && fullInputMode === "single_topic" && (
                     <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
                       <label
                         htmlFor="count"
@@ -1855,37 +1925,11 @@ export function AdminDashboardView({
                         </span>
                       )}
                     </div>
-                  ) : (
-                    <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
-                      <span
-                        className="font-mono"
-                        style={{ fontSize: "11px", fontWeight: 700, color: "var(--color-text-muted)" }}
-                      >
-                        JUMLAH SOAL
-                      </span>
-                      <div
-                        className="boxy-input font-mono"
-                        style={{
-                          fontSize: "12.5px",
-                          fontWeight: 800,
-                          backgroundColor: "var(--color-surface-dim)",
-                          color: "var(--color-accent)",
-                          display: "flex",
-                          alignItems: "center",
-                        }}
-                      >
-                        OTOMATIS:{" "}
-                        {genMode === "tier2_only" || genMode === "manual"
-                          ? tier1Items.length
-                          : kisiKisiItems.length}{" "}
-                        SOAL
-                      </div>
-                    </div>
                   )}
                 </div>
 
-                {/* Tier-1 / Manual Builder (Shown when tier2_only or manual mode is active) */}
-                {(genMode === "tier2_only" || genMode === "manual") && (
+                {/* Tier-1 / Stem-Only / Manual Builder */}
+                {(genMode === "tier2_only" || genMode === "stem_only" || genMode === "manual") && (
                   <div
                     style={{
                       display: "flex",
@@ -1912,12 +1956,16 @@ export function AdminDashboardView({
                         >
                           {genMode === "manual"
                             ? `DAFTAR SOAL LENGKAP TIER 1 & TIER 2 (${tier1Items.length} BUTIR)`
-                            : `DAFTAR SOAL TIER 1 ANDA (${tier1Items.length} BUTIR)`}
+                            : genMode === "stem_only"
+                              ? `DAFTAR PERTANYAAN ANDA (${tier1Items.length} BUTIR)`
+                              : `DAFTAR SOAL TIER 1 ANDA (${tier1Items.length} BUTIR)`}
                         </span>
                         <span style={{ fontSize: "11.5px", color: "var(--color-text-muted)" }}>
                           {genMode === "manual"
                             ? `Isi pertanyaan, ${tier1OptionCount} opsi Tier 1 (A–${tier1OptionCount === 5 ? "E" : "D"}), 4 alasan Tier 2 (A–D), kunci masing-masing, serta pembahasan opsional.`
-                            : `Isi pertanyaan, ${tier1OptionCount} pilihan jawaban (A–${tier1OptionCount === 5 ? "E" : "D"}), dan pilih 1 kunci jawaban. Indikator per soal bersifat opsional.`}
+                            : genMode === "stem_only"
+                              ? `Isi teks pertanyaan saja tanpa pilihan ganda. AI akan melengkapi ${tier1OptionCount} opsi jawaban Tier 1 (A–${tier1OptionCount === 5 ? "E" : "D"}), 4 alasan Tier 2, dan pembahasan.`
+                              : `Isi pertanyaan, ${tier1OptionCount} pilihan jawaban (A–${tier1OptionCount === 5 ? "E" : "D"}), dan pilih 1 kunci jawaban. Indikator per soal bersifat opsional.`}
                         </span>
                       </div>
 
@@ -1960,7 +2008,9 @@ export function AdminDashboardView({
                         >
                           {genMode === "manual"
                             ? "TEMPEL SOAL TIER 1 & TIER 2 DARI WORD / DOKUMEN"
-                            : "TEMPEL SOAL DARI WORD / DOKUMEN"}
+                            : genMode === "stem_only"
+                              ? "TEMPEL DAFTAR PERTANYAAN DARI WORD / DOKUMEN"
+                              : "TEMPEL SOAL DARI WORD / DOKUMEN"}
                         </span>
                         <p style={{ fontSize: "11px", color: "var(--color-text-muted)", margin: 0, lineHeight: 1.4 }}>
                           {genMode === "manual" ? (
@@ -1970,6 +2020,11 @@ export function AdminDashboardView({
                               <code>Kunci Tier 1: B</code>, lalu <code>Tier 2 (Alasan)</code> atau <code>Alasan:</code>{" "}
                               diikuti opsi <code>A–D</code>, <code>Kunci Tier 2: A</code>, dan opsional{" "}
                               <code>Pembahasan: ...</code>.
+                            </>
+                          ) : genMode === "stem_only" ? (
+                            <>
+                              Format tiap pertanyaan dipisah baris kosong atau nomor soal (<code>1. ...</code>), dengan opsi{" "}
+                              <code>Indikator: ...</code>, <code>Submateri: ...</code>, atau <code>Level: C4</code> bersifat opsional.
                             </>
                           ) : (
                             <>
@@ -1987,7 +2042,9 @@ export function AdminDashboardView({
                           placeholder={
                             genMode === "manual"
                               ? "1. Satuan SI untuk gaya adalah...\nA. Joule\nB. Newton\nC. Watt\nD. Pascal\nKunci Tier 1: B\nAlasan:\nA. Gaya dirumuskan m × a dalam satuan kg·m/s² (Newton)\nB. Joule adalah satuan energi\nC. Watt adalah satuan daya\nD. Pascal adalah satuan tekanan\nKunci Tier 2: A\nPembahasan: Menurut Hukum II Newton F = m·a bersatuan Newton."
-                              : "1. Satuan SI untuk gaya adalah...\nA. Joule\nB. Newton\nC. Watt\nD. Pascal\nKunci: B"
+                              : genMode === "stem_only"
+                                ? "1. Sebuah benda bermassa 2 kg diberi gaya 10 N pada lantai licin. Berapakah percepatan benda tersebut?\n\n2. Mengapa penumpang terdorong ke depan saat bus mengerem mendadak?\nIndikator: Menganalisis penerapan Hukum I Newton dalam kehidupan sehari-hari."
+                                : "1. Satuan SI untuk gaya adalah...\nA. Joule\nB. Newton\nC. Watt\nD. Pascal\nKunci: B"
                           }
                           style={{ fontSize: "12px", lineHeight: 1.45, resize: "vertical" }}
                         />
@@ -2091,143 +2148,76 @@ export function AdminDashboardView({
                             />
                           </div>
 
-                          {/* Secluded optional per-question kisi-kisi metadata */}
-                          <div style={{ display: "grid", gridTemplateColumns: "1fr 120px 185px", gap: "6px", alignItems: "end" }}>
-                            <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                              <label
-                                htmlFor={`tier1-indicator-${idx}`}
-                                className="font-mono"
-                                style={{ fontSize: "10px", fontWeight: 700, color: "var(--color-text-muted)" }}
+                          {genMode !== "stem_only" && (
+                            <>
+                              <div
+                                style={{
+                                  display: "grid",
+                                  gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+                                  gap: "8px",
+                                }}
                               >
-                                INDIKATOR SOAL (OPSIONAL)
-                              </label>
-                                <input
-                                  id={`tier1-indicator-${idx}`}
-                                  type="text"
-                                  value={item.indicator || ""}
-                                  onChange={(e) => updateTier1Meta(idx, "indicator", e.target.value)}
-                                  className="boxy-input"
-                                  placeholder={
-                                    genMode === "manual"
-                                      ? "Opsional: indikator butir soal ini"
-                                      : "Kosongkan agar dirumuskan AI"
-                                  }
-                                  style={{ fontSize: "11.5px", padding: "6px 8px" }}
-                                />
-                            </div>
-                            <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                              <label
-                                htmlFor={`tier1-subtopic-${idx}`}
-                                className="font-mono"
-                                style={{ fontSize: "10px", fontWeight: 700, color: "var(--color-text-muted)" }}
-                              >
-                                SUBMATERI
-                              </label>
-                              <input
-                                id={`tier1-subtopic-${idx}`}
-                                type="text"
-                                value={item.subtopic || ""}
-                                onChange={(e) => updateTier1Meta(idx, "subtopic", e.target.value)}
-                                className="boxy-input"
-                                placeholder="Opsional"
-                                style={{ fontSize: "11.5px", padding: "6px 8px" }}
-                              />
-                            </div>
-                            <div style={{ display: "flex", flexDirection: "column", gap: "4px" }}>
-                              <label
-                                htmlFor={`tier1-cognitive-${idx}`}
-                                className="font-mono"
-                                style={{ fontSize: "10px", fontWeight: 700, color: "var(--color-text-muted)" }}
-                              >
-                                LEVEL KOGNITIF
-                              </label>
-                              <select
-                                id={`tier1-cognitive-${idx}`}
-                                value={item.cognitive_level || ""}
-                                onChange={(e) => updateTier1Meta(idx, "cognitive_level", e.target.value)}
-                                className="boxy-input"
-                                aria-label={`Level kognitif soal Tier 1 nomor ${idx + 1}`}
-                                style={{ fontSize: "11.5px", padding: "6px 8px" }}
-                              >
-                                {COGNITIVE_LEVEL_OPTIONS.map((opt) => (
-                                  <option key={opt.value} value={opt.value}>
-                                    {opt.label}
-                                  </option>
-                                ))}
-                                {item.cognitive_level &&
-                                  !COGNITIVE_LEVEL_OPTIONS.some((o) => o.value === item.cognitive_level) && (
-                                    <option value={item.cognitive_level}>{item.cognitive_level}</option>
-                                  )}
-                              </select>
-                            </div>
-                          </div>
+                                {item.options.map((optVal, optIdx) => {
+                                  const letter = String.fromCharCode(65 + optIdx);
+                                  const isKey = item.correct_option === optIdx;
+                                  return (
+                                    <div
+                                      key={optIdx}
+                                      style={{
+                                        display: "flex",
+                                        alignItems: "center",
+                                        gap: "6px",
+                                      }}
+                                    >
+                                      <button
+                                        type="button"
+                                        onClick={() => updateTier1Key(idx, optIdx)}
+                                        title={`Jadikan ${letter} kunci jawaban benar`}
+                                        className="font-mono"
+                                        style={{
+                                          minWidth: "34px",
+                                          height: "36px",
+                                          fontSize: "11px",
+                                          fontWeight: 900,
+                                          border: isKey
+                                            ? "2px solid #0EA47A"
+                                            : "1.5px solid var(--color-border)",
+                                          backgroundColor: isKey
+                                            ? "rgba(14, 164, 122, 0.14)"
+                                            : "var(--color-surface-dim)",
+                                          color: isKey ? "#0B6B50" : "var(--color-text-muted)",
+                                          cursor: "pointer",
+                                          flexShrink: 0,
+                                        }}
+                                      >
+                                        {isKey ? `✓${letter}` : letter}
+                                      </button>
+                                      <input
+                                        type="text"
+                                        value={optVal}
+                                        onChange={(e) => updateTier1Option(idx, optIdx, e.target.value)}
+                                        aria-label={`Teks opsi ${letter} soal nomor ${idx + 1}`}
+                                        placeholder={`Opsi ${letter}`}
+                                        className="boxy-input"
+                                        style={{ fontSize: "12px", padding: "7px 9px" }}
+                                      />
+                                    </div>
+                                  );
+                                })}
+                              </div>
 
-                          <div
-                            style={{
-                              display: "grid",
-                              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-                              gap: "8px",
-                            }}
-                          >
-                            {item.options.map((optVal, optIdx) => {
-                              const letter = String.fromCharCode(65 + optIdx);
-                              const isKey = item.correct_option === optIdx;
-                              return (
-                                <div
-                                  key={optIdx}
-                                  style={{
-                                    display: "flex",
-                                    alignItems: "center",
-                                    gap: "6px",
-                                  }}
-                                >
-                                  <button
-                                    type="button"
-                                    onClick={() => updateTier1Key(idx, optIdx)}
-                                    title={`Jadikan ${letter} kunci jawaban benar`}
-                                    className="font-mono"
-                                    style={{
-                                      minWidth: "34px",
-                                      height: "36px",
-                                      fontSize: "11px",
-                                      fontWeight: 900,
-                                      border: isKey
-                                        ? "2px solid #0EA47A"
-                                        : "1.5px solid var(--color-border)",
-                                      backgroundColor: isKey
-                                        ? "rgba(14, 164, 122, 0.14)"
-                                        : "var(--color-surface-dim)",
-                                      color: isKey ? "#0B6B50" : "var(--color-text-muted)",
-                                      cursor: "pointer",
-                                      flexShrink: 0,
-                                    }}
-                                  >
-                                    {isKey ? `✓${letter}` : letter}
-                                  </button>
-                                  <input
-                                    type="text"
-                                    value={optVal}
-                                    onChange={(e) => updateTier1Option(idx, optIdx, e.target.value)}
-                                    aria-label={`Teks opsi ${letter} soal nomor ${idx + 1}`}
-                                    placeholder={`Opsi ${letter}`}
-                                    className="boxy-input"
-                                    style={{ fontSize: "12px", padding: "7px 9px" }}
-                                  />
-                                </div>
-                              );
-                            })}
-                          </div>
-
-                          <span
-                            className="font-mono"
-                            style={{ fontSize: "10px", color: "var(--color-text-muted)" }}
-                          >
-                            Kunci jawaban terpilih:{" "}
-                            <strong style={{ color: "#0B6B50" }}>
-                              Opsi {String.fromCharCode(65 + item.correct_option)}
-                            </strong>{" "}
-                            (klik huruf di kiri opsi untuk mengganti kunci)
-                          </span>
+                              <span
+                                className="font-mono"
+                                style={{ fontSize: "10px", color: "var(--color-text-muted)" }}
+                              >
+                                Kunci jawaban terpilih:{" "}
+                                <strong style={{ color: "#0B6B50" }}>
+                                  Opsi {String.fromCharCode(65 + item.correct_option)}
+                                </strong>{" "}
+                                (klik huruf di kiri opsi untuk mengganti kunci)
+                              </span>
+                            </>
+                          )}
 
                           {/* Tier 2 Reason Builder (Shown only in Manual Mode) */}
                           {genMode === "manual" && (
@@ -2345,7 +2335,11 @@ export function AdminDashboardView({
                           width: "100%",
                         }}
                       >
-                        {genMode === "manual" ? "+ TAMBAH SOAL LENGKAP LAGI" : "+ TAMBAH SOAL TIER 1 LAGI"}
+                        {genMode === "manual"
+                          ? "+ TAMBAH SOAL LENGKAP LAGI"
+                          : genMode === "stem_only"
+                            ? "+ TAMBAH PERTANYAAN LAGI"
+                            : "+ TAMBAH SOAL TIER 1 LAGI"}
                       </button>
                     )}
                   </div>
@@ -2444,7 +2438,9 @@ export function AdminDashboardView({
                               ? "✓ BUAT PRATINJAU SOAL LENGKAP"
                               : genMode === "tier2_only"
                                 ? "✦ LENGKAPI ALASAN TIER 2 DENGAN AI"
-                                : "✦ BUAT SOAL 3-TIER DENGAN AI"}
+                                : genMode === "stem_only"
+                                  ? "✦ LENGKAPI OPSI & ALASAN DENGAN AI"
+                                  : "✦ BUAT SOAL 3-TIER DENGAN AI"}
                           </span>
                           <span>➔</span>
                         </>

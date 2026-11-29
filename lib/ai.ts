@@ -1,14 +1,14 @@
 import "server-only";
-import type { KisiKisiInputItem, Tier1InputItem } from "@/lib/tier1-parser";
+import type { KisiKisiInputItem, StemOnlyInputItem, Tier1InputItem } from "@/lib/tier1-parser";
 
-export type { KisiKisiInputItem, Tier1InputItem };
+export type { KisiKisiInputItem, StemOnlyInputItem, Tier1InputItem };
 
 /**
  * Single entry point into the AI layer.
  * Calls Gemini (or any OpenAI-compatible endpoint) with structured JSON output.
  */
 
-export type GenerateMode = "full" | "tier2_only";
+export type GenerateMode = "full" | "tier2_only" | "stem_only";
 
 export type GeneratedQuestion = {
   indicator: string;
@@ -32,6 +32,7 @@ export type GenerateSetParams = {
   tier1OptionCount?: 4 | 5;
   kisiKisiItems?: KisiKisiInputItem[];
   tier1Questions?: Tier1InputItem[];
+  stemOnlyQuestions?: StemOnlyInputItem[];
 };
 
 const SYSTEM_PROMPT = `Anda adalah asisten pembuat soal tes diagnostik tiga tingkat (three-tier diagnostic test) untuk guru di Indonesia.
@@ -67,6 +68,17 @@ Tugas Anda HANYA melengkapi setiap nomor soal dengan:
 3. reasons: 4 opsi alasan ilmiah (Tier 2) yang kedalaman analisisnya selaras dengan cognitive_level butir soal (standar diagnostik SMA), dengan tepat satu alasan benar (indeks kunci correct_reason 0..3) dan 3 pengecoh alasan yang mencerminkan miskonsepsi umum siswa terkait pertanyaan Tier 1 tersebut.
 4. explanation: penjelasan konseptual mendalam mengapa kunci jawaban Tier 1 dan alasan benar Tier 2 saling terhubung secara ilmiah, serta meluruskan miskonsepsi pada pengecoh.
 JANGAN mengubah atau mengarang ulang pertanyaan, jumlah opsi, atau kunci jawaban Tier 1. Kembalikan jumlah elemen pada array questions persis sama dan urut sesuai daftar soal Tier 1 yang diberikan.
+Semua teks ditulis dalam Bahasa Indonesia yang baku, jelas, dan sesuai jenjang siswa.`;
+
+const SYSTEM_PROMPT_STEM_ONLY = `Anda adalah asisten pembuat soal tes diagnostik tiga tingkat untuk guru di Indonesia.
+Admin atau guru SUDAH menyediakan teks pertanyaan (stem) per nomor, dan bisa juga menyertakan indikator soal, submateri, serta level kognitif, TANPA pilihan ganda.
+Tugas Anda adalah melengkapi setiap nomor pertanyaan tersebut dengan:
+1. indicator: gunakan indikator soal yang diberikan admin jika ada; jika admin belum mengisi indikator pada nomor tersebut, rumuskan 1 kalimat indikator soal yang ringkas dan akurat sesuai isi pertanyaan tersebut.
+2. subtopic dan cognitive_level: pertahankan nilai dari admin jika ada, atau tentukan kode C1–C6 yang sesuai dengan tuntutan pertanyaan tersebut.
+3. options: buat TEPAT sejumlah opsi jawaban Tier 1 yang diminta (4 opsi A–D atau 5 opsi A–E) dengan tepat satu jawaban benar (indeks correct_option) dan pengecoh yang mencerminkan miskonsepsi umum siswa.
+4. reasons: buat TEPAT 4 opsi alasan ilmiah (Tier 2) yang kedalaman analisisnya selaras dengan cognitive_level butir soal (standar diagnostik SMA), dengan tepat satu alasan benar (indeks kunci correct_reason 0..3) dan 3 pengecoh alasan yang mencerminkan miskonsepsi nyata siswa.
+5. explanation: penjelasan konseptual mendalam mengapa kunci jawaban Tier 1 dan alasan benar Tier 2 saling terhubung secara ilmiah, serta meluruskan miskonsepsi pada pengecoh.
+JANGAN mengubah atau mengarang ulang teks pertanyaan yang diberikan admin. Kembalikan jumlah elemen pada array questions persis sama dan urut sesuai daftar pertanyaan yang diberikan.
 Semua teks ditulis dalam Bahasa Indonesia yang baku, jelas, dan sesuai jenjang siswa.`;
 
 const LETTERS = ["A", "B", "C", "D", "E"] as const;
@@ -156,6 +168,42 @@ function buildTier2Prompt({
   return [...headerLines, ...itemsText].join("\n\n");
 }
 
+function buildStemOnlyPrompt({
+  indicator,
+  subject,
+  grade,
+  tier1OptionCount = 4,
+  stemOnlyQuestions,
+}: GenerateSetParams & { stemOnlyQuestions: StemOnlyInputItem[] }) {
+  const optCount = tier1OptionCount === 5 ? 5 : 4;
+  const maxOptIdx = optCount - 1;
+  const headerLines = [
+    indicator.trim() ? `Topik/paket pembelajaran: ${indicator.trim()}` : null,
+    subject ? `Mata pelajaran: ${subject}` : null,
+    grade ? `Jenjang/kelas target: ${grade}` : null,
+    `Jumlah pertanyaan yang harus dilengkapi opsi Tier 1 & alasan Tier 2-nya: ${stemOnlyQuestions.length}`,
+    `Format Tier 1: wajib memiliki TEPAT ${optCount} opsi jawaban (${LETTERS.slice(0, optCount).join(", ")}, indeks correct_option 0..${maxOptIdx}).`,
+    `Format Tier 2: wajib memiliki TEPAT 4 opsi alasan (A, B, C, D, indeks correct_reason 0..3), plus 1 explanation konseptual.`,
+    "",
+    "Daftar Pertanyaan dari Admin:",
+  ].filter((x) => x !== null);
+
+  const itemsText = stemOnlyQuestions.map((item, idx) => {
+    const metaLines = [
+      item.indicator?.trim() ? `Indikator Soal: ${item.indicator.trim()}` : null,
+      item.subtopic?.trim() ? `Submateri: ${item.subtopic.trim()}` : null,
+      item.cognitive_level?.trim() ? `Level Kognitif: ${item.cognitive_level.trim()}` : null,
+    ].filter(Boolean);
+    return [
+      `Soal ${idx + 1}:`,
+      ...metaLines,
+      `Pertanyaan: ${item.stem}`,
+    ].join("\n");
+  });
+
+  return [...headerLines, ...itemsText].join("\n\n");
+}
+
 const questionSchema = {
   type: "object",
   properties: {
@@ -224,6 +272,49 @@ const tier2RootSchema = {
     questions: {
       type: "array",
       items: tier2OnlyItemSchema,
+    },
+  },
+  required: ["questions"],
+  additionalProperties: false,
+};
+
+const stemOnlyItemSchema = {
+  type: "object",
+  properties: {
+    indicator: { type: "string" },
+    subtopic: { type: "string" },
+    cognitive_level: { type: "string" },
+    options: {
+      type: "array",
+      items: { type: "string" },
+    },
+    correct_option: { type: "integer" },
+    reasons: {
+      type: "array",
+      items: { type: "string" },
+    },
+    correct_reason: { type: "integer" },
+    explanation: { type: "string" },
+  },
+  required: [
+    "indicator",
+    "subtopic",
+    "cognitive_level",
+    "options",
+    "correct_option",
+    "reasons",
+    "correct_reason",
+    "explanation",
+  ],
+  additionalProperties: false,
+};
+
+const stemOnlyRootSchema = {
+  type: "object",
+  properties: {
+    questions: {
+      type: "array",
+      items: stemOnlyItemSchema,
     },
   },
   required: ["questions"],
@@ -368,6 +459,87 @@ export function mergeAndValidateTier2Only(
   });
 }
 
+/**
+ * Merges verbatim admin-supplied question stems with AI-generated Tier-1 options,
+ * Tier-2 reasons, and explanations.
+ */
+export function mergeAndValidateStemOnly(
+  stemItems: StemOnlyInputItem[],
+  rawItems: unknown,
+): GeneratedQuestion[] {
+  if (!Array.isArray(rawItems) || rawItems.length < stemItems.length) {
+    throw new Error("Layanan AI tidak mengembalikan opsi & alasan untuk seluruh pertanyaan yang dimasukkan.");
+  }
+
+  return stemItems.map((item, index) => {
+    const raw = rawItems[index] as {
+      indicator?: unknown;
+      subtopic?: unknown;
+      cognitive_level?: unknown;
+      options?: unknown;
+      correct_option?: unknown;
+      reasons?: unknown;
+      correct_reason?: unknown;
+      explanation?: unknown;
+    };
+    const label = `Soal ${index + 1}`;
+
+    if (
+      !Array.isArray(raw?.options) ||
+      raw.options.length < 2 ||
+      !raw.options.every((o) => typeof o === "string" && o.trim())
+    ) {
+      throw new Error(`${label}: opsi jawaban Tier 1 dari AI tidak lengkap.`);
+    }
+    if (
+      !Array.isArray(raw?.reasons) ||
+      raw.reasons.length < 2 ||
+      !raw.reasons.every((r) => typeof r === "string" && r.trim())
+    ) {
+      throw new Error(`${label}: opsi alasan Tier 2 dari AI tidak lengkap.`);
+    }
+
+    let correctOption = Number(raw.correct_option);
+    if (isNaN(correctOption) || correctOption < 0 || correctOption >= raw.options.length) {
+      correctOption = 0;
+    }
+
+    let correctReason = Number(raw.correct_reason);
+    if (isNaN(correctReason) || correctReason < 0 || correctReason >= raw.reasons.length) {
+      correctReason = 0;
+    }
+
+    const explanation =
+      typeof raw.explanation === "string" && raw.explanation.trim()
+        ? raw.explanation.trim()
+        : "Kombinasi opsi jawaban dan alasan ini sesuai dengan konsep ilmiah yang benar.";
+
+    const indicator =
+      item.indicator?.trim() ||
+      (typeof raw.indicator === "string" ? raw.indicator.trim() : "");
+    const subtopic =
+      item.subtopic?.trim() ||
+      (typeof raw.subtopic === "string" && raw.subtopic.trim() ? raw.subtopic.trim() : undefined);
+    const cognitive_level =
+      item.cognitive_level?.trim() ||
+      (typeof raw.cognitive_level === "string" && raw.cognitive_level.trim()
+        ? raw.cognitive_level.trim()
+        : undefined);
+
+    return {
+      indicator,
+      ...(subtopic ? { subtopic } : {}),
+      ...(cognitive_level ? { cognitive_level } : {}),
+      stem: item.stem.trim(),
+      options: (raw.options as string[]).map((o) => o.trim()),
+      correct_option: correctOption,
+      reasons: (raw.reasons as string[]).map((r) => r.trim()),
+      correct_reason: correctReason,
+      explanation,
+    };
+  });
+}
+
 // Auto-retry configuration for 429 (rate-limit) or 503 (temporary high load)
 const RETRYABLE_STATUSES = new Set([429, 503]);
 const RETRY_DELAYS_MS = [1000, 3000];
@@ -381,12 +553,42 @@ export async function generateSet(params: GenerateSetParams): Promise<GeneratedQ
     throw new Error("CONFIG_MISSING: API Key belum diatur di file .env.local.");
   }
 
-  const mode: GenerateMode = params.mode === "tier2_only" ? "tier2_only" : "full";
+  const mode: GenerateMode =
+    params.mode === "tier2_only"
+      ? "tier2_only"
+      : params.mode === "stem_only"
+        ? "stem_only"
+        : "full";
   const tier1Questions = params.tier1Questions ?? [];
+  const stemOnlyQuestions = params.stemOnlyQuestions ?? [];
 
   if (mode === "tier2_only" && tier1Questions.length === 0) {
     throw new Error("Minimal 1 soal Tier 1 harus diisi untuk membuat alasan Tier 2.");
   }
+  if (mode === "stem_only" && stemOnlyQuestions.length === 0) {
+    throw new Error("Minimal 1 pertanyaan harus diisi untuk dilengkapi opsi dan alasannya.");
+  }
+
+  const modeConfig = {
+    full: {
+      systemPrompt: SYSTEM_PROMPT,
+      userPrompt: buildPrompt(params),
+      schemaName: "question_set",
+      schema: rootSchema,
+    },
+    tier2_only: {
+      systemPrompt: SYSTEM_PROMPT_TIER2_ONLY,
+      userPrompt: buildTier2Prompt({ ...params, tier1Questions }),
+      schemaName: "tier2_reason_set",
+      schema: tier2RootSchema,
+    },
+    stem_only: {
+      systemPrompt: SYSTEM_PROMPT_STEM_ONLY,
+      userPrompt: buildStemOnlyPrompt({ ...params, stemOnlyQuestions }),
+      schemaName: "stem_only_question_set",
+      schema: stemOnlyRootSchema,
+    },
+  }[mode];
 
   const url = `${baseUrl.replace(/\/+$/, "")}/chat/completions`;
   const requestBody = JSON.stringify({
@@ -394,22 +596,19 @@ export async function generateSet(params: GenerateSetParams): Promise<GeneratedQ
     messages: [
       {
         role: "system",
-        content: mode === "tier2_only" ? SYSTEM_PROMPT_TIER2_ONLY : SYSTEM_PROMPT,
+        content: modeConfig.systemPrompt,
       },
       {
         role: "user",
-        content:
-          mode === "tier2_only"
-            ? buildTier2Prompt({ ...params, tier1Questions })
-            : buildPrompt(params),
+        content: modeConfig.userPrompt,
       },
     ],
     response_format: {
       type: "json_schema",
       json_schema: {
-        name: mode === "tier2_only" ? "tier2_reason_set" : "question_set",
+        name: modeConfig.schemaName,
         strict: true,
-        schema: mode === "tier2_only" ? tier2RootSchema : rootSchema,
+        schema: modeConfig.schema,
       },
     },
   });
@@ -473,6 +672,11 @@ export async function generateSet(params: GenerateSetParams): Promise<GeneratedQ
   if (mode === "tier2_only") {
     // Preserve admin's Tier-1 stems, option ordering, and answer keys verbatim; shuffle Tier-2 reasons only
     return mergeAndValidateTier2Only(tier1Questions, parsed.questions).map(shuffleReasonsOnly);
+  }
+
+  if (mode === "stem_only") {
+    // Preserve admin's question stems verbatim; shuffle AI-generated Tier-1 options and Tier-2 reasons
+    return mergeAndValidateStemOnly(stemOnlyQuestions, parsed.questions).map(shuffleQuestion);
   }
 
   // Shuffle options and reasons so the correct answer isn't perpetually in option A (index 0)
