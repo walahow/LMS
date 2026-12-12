@@ -5,7 +5,12 @@ import { useRouter } from "next/navigation";
 import { BoxyProgressBar } from "@/components/BoxyProgressBar";
 import { ScoreSwipeOverlay } from "@/components/ScoreSwipeOverlay";
 import { Spinner } from "@/components/Spinner";
+import { QuestionFeedbackBox } from "@/components/StudentFeedbackCallout";
 import { calculateTier1Score, DIAGNOSIS_LABEL, diagnose } from "@/lib/diagnose";
+import {
+  getExplanationHeading,
+  getQuestionFeedback,
+} from "@/lib/student-feedback";
 
 export type QuestionData = {
   id: number;
@@ -280,6 +285,15 @@ export function QuizRunnerView({
   const selectedAnswer = currentResponse.answerKey;
   const selectedReason = currentResponse.reasonKey;
   const selectedConfidence = currentResponse.confident;
+  const isCurrentAnswerOk = selectedAnswer === question.correctAnswer;
+  const isCurrentReasonOk = selectedReason === question.correctReason;
+  const currentReviewFeedback = isReviewMode
+    ? getQuestionFeedback({
+        answerOk: isCurrentAnswerOk,
+        reasonOk: isCurrentReasonOk,
+        confident: Boolean(selectedConfidence),
+      })
+    : null;
 
   // Completed questions are those where answer, reason, and confidence are all selected
   const completedQuestionNumbers = Object.entries(answers)
@@ -1241,6 +1255,11 @@ export function QuizRunnerView({
             </div>
           )}
 
+          {/* Tailored 3-Tier Student Feedback Box (Visible in Review Mode for ALL outcomes, including right answers) */}
+          {isReviewMode && currentReviewFeedback && (
+            <QuestionFeedbackBox feedback={currentReviewFeedback} />
+          )}
+
           {/* Explanation Box (Visible in Review Mode) */}
           {isReviewMode && question.explanation && (
             <section
@@ -1259,7 +1278,7 @@ export function QuizRunnerView({
             >
               {/* Gradual Right-to-Left Fading Dither */}
               <div className="dither-fade-right-accent" aria-hidden="true" />
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", position: "relative", zIndex: 1 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
                   <span style={{ fontSize: "16px" }}>💡</span>
                   <h3
@@ -1272,7 +1291,10 @@ export function QuizRunnerView({
                       margin: 0,
                     }}
                   >
-                    PENJELASAN KONSEP & ALASAN BENAR
+                    {getExplanationHeading({
+                      answerOk: isCurrentAnswerOk,
+                      reasonOk: isCurrentReasonOk,
+                    })}
                   </h3>
                 </div>
                 <span
@@ -1293,6 +1315,8 @@ export function QuizRunnerView({
                   fontSize: "13px",
                   lineHeight: 1.55,
                   color: "var(--color-text)",
+                  position: "relative",
+                  zIndex: 1,
                 }}
               >
                 {question.explanation}

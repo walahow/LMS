@@ -2,6 +2,8 @@
 
 import React, { useEffect, useState } from "react";
 import { NumberTicker } from "./NumberTicker";
+import { OverallFeedbackBanner } from "./StudentFeedbackCallout";
+import { getOverallTestFeedback } from "@/lib/student-feedback";
 
 export type DiagnosisCounts = {
   paham: number;
@@ -87,6 +89,12 @@ export function ScoreSwipeOverlay({
 
   if (!isRendered) return null;
 
+  const overallFeedback = getOverallTestFeedback({
+    score,
+    totalQuestions,
+    counts: diagnosisCounts,
+  });
+
   return (
     <div
       style={{
@@ -99,6 +107,7 @@ export function ScoreSwipeOverlay({
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
+        overflowY: "auto",
         padding: "20px",
         transform: swipedIn ? "translateY(0)" : "translateY(100%)",
         transition: "transform 0.40s cubic-bezier(0.16, 1, 0.3, 1)",
@@ -125,14 +134,15 @@ export function ScoreSwipeOverlay({
         style={{
           width: "100%",
           maxWidth: "520px",
+          margin: "auto 0",
           backgroundColor: "var(--color-surface)",
           border: "2.5px solid var(--color-border)",
           boxShadow: "var(--shadow-boxy-lg)",
-          padding: "32px 28px",
+          padding: "26px 22px",
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
-          gap: "22px",
+          gap: "18px",
           opacity: contentVisible ? 1 : 0,
           transform: contentVisible ? "scale(1) translateY(0)" : "scale(0.92) translateY(24px)",
           transition: "opacity 0.45s ease-out, transform 0.45s cubic-bezier(0.16, 1, 0.3, 1)",
@@ -377,13 +387,16 @@ export function ScoreSwipeOverlay({
           </div>
         </div>
 
+        {/* Overall Student Feedback Banner */}
+        <OverallFeedbackBanner feedback={overallFeedback} compact />
+
         {/* Action Buttons */}
         <div
           style={{
             width: "100%",
             display: "flex",
             gap: "12px",
-            marginTop: "10px",
+            marginTop: "4px",
           }}
         >
           {onReview && (

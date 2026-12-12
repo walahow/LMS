@@ -3,7 +3,16 @@
 import React from "react";
 import Link from "next/link";
 import { ThemeToggler } from "@/components/ThemeToggler";
+import {
+  OverallFeedbackBanner,
+  QuestionFeedbackBox,
+} from "@/components/StudentFeedbackCallout";
 import type { Diagnosis } from "@/lib/diagnose";
+import {
+  getExplanationHeading,
+  getOverallTestFeedback,
+  getQuestionFeedback,
+} from "@/lib/student-feedback";
 
 export type ReviewQuestionItem = {
   id: string;
@@ -39,15 +48,15 @@ const DIAGNOSIS_STYLE: Record<
 > = {
   paham: {
     label: "MEMAHAMI KONSEP",
-    bg: "rgba(14, 164, 122, 0.12)",
-    text: "#0B6B50",
-    border: "#0EA47A",
+    bg: "var(--color-success-bg)",
+    text: "var(--color-success)",
+    border: "var(--color-success-border)",
   },
   miskonsepsi: {
     label: "MISKONSEPSI",
-    bg: "rgba(225, 29, 72, 0.10)",
-    text: "#E11D48",
-    border: "#E11D48",
+    bg: "var(--color-danger-bg)",
+    text: "var(--color-danger)",
+    border: "var(--color-danger-border)",
   },
   lucky_guess: {
     label: "MENEBAK KONSEP",
@@ -82,6 +91,11 @@ export function StudentAttemptReviewView({
     luckyGuess: questions.filter((q) => q.diagnosis === "lucky_guess").length,
     tidakPaham: questions.filter((q) => q.diagnosis === "tidak_paham").length,
   };
+  const overallFeedback = getOverallTestFeedback({
+    score,
+    totalQuestions: total,
+    counts,
+  });
 
   const formattedDate = new Date(submittedAt).toLocaleString("id-ID", {
     day: "numeric",
@@ -276,9 +290,9 @@ export function StudentAttemptReviewView({
               className="badge-mono font-mono"
               style={{
                 fontSize: "11px",
-                backgroundColor: score >= 70 ? "rgba(14, 164, 122, 0.12)" : "rgba(225, 29, 72, 0.10)",
-                borderColor: score >= 70 ? "#0EA47A" : "#E11D48",
-                color: score >= 70 ? "#0B6B50" : "#E11D48",
+                backgroundColor: score >= 70 ? "var(--color-success-bg)" : "var(--color-danger-bg)",
+                borderColor: score >= 70 ? "var(--color-success-border)" : "var(--color-danger-border)",
+                color: score >= 70 ? "var(--color-success)" : "var(--color-danger)",
                 fontWeight: 900,
               }}
             >
@@ -372,6 +386,9 @@ export function StudentAttemptReviewView({
               </span>
             </div>
           </div>
+
+          {/* Overall Student Feedback Banner */}
+          <OverallFeedbackBanner feedback={overallFeedback} />
         </section>
 
         {/* Section Divider */}
@@ -649,24 +666,16 @@ export function StudentAttemptReviewView({
                   </span>
                 </div>
 
-                {/* Misconception Warning Callout */}
-                {q.diagnosis === "miskonsepsi" && (
-                  <div
-                    style={{
-                      padding: "10px 12px",
-                      backgroundColor: "rgba(225, 29, 72, 0.08)",
-                      border: "1.5px solid #E11D48",
-                      fontSize: "12px",
-                      lineHeight: 1.45,
-                      color: "var(--color-text)",
-                    }}
-                  >
-                    <strong style={{ color: "#E11D48" }}>⚠ Peringatan Miskonsepsi: </strong>
-                    Anda merasa yakin padahal pilihan jawaban atau alasan belum tepat. Ini menandakan miskonsepsi yang perlu diluruskan.
-                  </div>
-                )}
+                {/* Tailored 3-Tier Student Feedback Box (All Outcomes, Including Right Answers) */}
+                <QuestionFeedbackBox
+                  feedback={getQuestionFeedback({
+                    answerOk: isAnswerOk,
+                    reasonOk: isReasonOk,
+                    confident: q.confident,
+                  })}
+                />
 
-                {/* Pedagogical Explanation Box */}
+                {/* Pedagogical Explanation / Concept Reinforcement Box */}
                 {q.explanation && (
                   <div
                     style={{
@@ -690,7 +699,10 @@ export function StudentAttemptReviewView({
                           letterSpacing: "0.04em",
                         }}
                       >
-                        PENJELASAN KONSEP & ALASAN BENAR
+                        {getExplanationHeading({
+                          answerOk: isAnswerOk,
+                          reasonOk: isReasonOk,
+                        })}
                       </span>
                     </div>
                     <p

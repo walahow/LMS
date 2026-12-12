@@ -16,6 +16,17 @@
   --color-accent-cyan: #20BCED;
   --color-accent-cyan-dim: rgba(32, 188, 237, 0.12);
 
+  /* Semantic feedback tokens (WCAG AA/AAA legible in light mode) */
+  --color-success: #0B7A5C;
+  --color-success-border: #0EA47A;
+  --color-success-bg: rgba(14, 164, 122, 0.10);
+  --color-warning: #B45309;
+  --color-warning-border: #D97706;
+  --color-warning-bg: rgba(217, 119, 6, 0.10);
+  --color-danger: #BE123C;
+  --color-danger-border: #E11D48;
+  --color-danger-bg: rgba(225, 29, 72, 0.09);
+
   --color-shadow: #0B152B;
   --color-shadow-dim: #D5E1F0;
   --color-shadow-accent: #116AF8;
@@ -54,6 +65,17 @@ html.dark {
 
   --color-accent-cyan: #20BCED;
   --color-accent-cyan-dim: rgba(32, 188, 237, 0.16);
+
+  /* Semantic feedback tokens (WCAG AA/AAA legible in dark mode) */
+  --color-success: #34D399;
+  --color-success-border: #10B981;
+  --color-success-bg: rgba(16, 185, 129, 0.14);
+  --color-warning: #FBBF24;
+  --color-warning-border: #F59E0B;
+  --color-warning-bg: rgba(245, 158, 11, 0.14);
+  --color-danger: #FB7185;
+  --color-danger-border: #F43F5E;
+  --color-danger-bg: rgba(244, 63, 94, 0.15);
 
   --color-shadow: #8EA9CD;
   --color-shadow-dim: #182852;
