@@ -7,7 +7,7 @@
   },
   "schedules": {
     "supabase-keep-alive": {
-      "schedule": "0 3 */3 * *",
+      "schedule": "0 */6 * * *",
       "function": "api/keep-alive"
     }
   }
